@@ -1,6 +1,8 @@
 import numpy as np
 import pandas as pd
 
+from .temporal import minute_rolling
+
 from .config import (
     PR_CRITICAL,
     PR_SEVERE,
@@ -64,19 +66,19 @@ def performance_features(
         (15, 8),
         (60, 30),
     ):
-        numerator = actual_masked.rolling(
+        numerator = minute_rolling(actual_masked, 
             window=window,
             min_periods=min_periods,
         ).sum()
 
-        denominator = expected_masked.rolling(
+        denominator = minute_rolling(expected_masked, 
             window=window,
             min_periods=min_periods,
         ).sum()
 
         features[f"PR_roll_{window}min_weighted"] = numerator / denominator
 
-    features["PR_roll_std_15min"] = pr.rolling(
+    features["PR_roll_std_15min"] = minute_rolling(pr, 
         window=15,
         min_periods=8,
     ).std()

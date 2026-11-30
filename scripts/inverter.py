@@ -3,6 +3,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from .temporal import minute_rolling
+
 from .config import SiteConfig
 
 FAULT_FLAG_COLUMNS = (
@@ -97,7 +99,7 @@ def inverter_features(
             "inv_any_fault_reported": (active_flags.any(axis=1).astype(int)),
             "inv_fault_count": (active_flags.sum(axis=1).astype(int)),
             "inv_efficiency_roll5": (
-                efficiency_clipped.rolling(window=5, min_periods=3).mean()
+                minute_rolling(efficiency_clipped, window=5, min_periods=3).mean()
             ),
             "inv_shutdown_power_flag": (shutdown_power.astype(int)),
             "inv_shutdown_status_flag": (shutdown_status.astype(int)),
