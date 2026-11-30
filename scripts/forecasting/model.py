@@ -17,6 +17,7 @@ class PolynomialContextBasis(nn.Module):
 
         return torch.cat(terms + quadratic_terms, dim=-1)
 
+
 class CSLSTMCell(nn.Module):
     def __init__(self, input_size, context_size, hidden_size):
         super().__init__()
@@ -61,6 +62,7 @@ class CSLSTMCell(nn.Module):
         h_new = o * torch.tanh(c_new)
 
         return h_new, c_new
+
 
 class CSLSTMRegressor(nn.Module):
     def __init__(self, input_size=8, context_size=4, hidden_size=20):

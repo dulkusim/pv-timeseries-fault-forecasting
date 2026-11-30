@@ -24,9 +24,9 @@ def window_starts(frame, healthy=True, length=SEQ_LEN, horizon=HORIZON):
     adjacent = frame.index.to_series().diff().eq(pd.Timedelta(minutes=1))
     gaps = np.r_[0, np.cumsum(~adjacent.to_numpy())]
     valid = gaps[ends + 1] == gaps[starts]
-    eligible = (
-        healthy_mask(frame) if healthy else frame["Op_Mask"].eq(1)
-    ).to_numpy(dtype=bool)
+    eligible = (healthy_mask(frame) if healthy else frame["Op_Mask"].eq(1)).to_numpy(
+        dtype=bool
+    )
     bad = np.r_[0, np.cumsum(~eligible)]
     valid &= bad[ends + 1] == bad[starts - 1]
     inputs = frame[list(PRIMARY_FEATURES + CONTEXTUAL_FEATURES)].to_numpy(float)
@@ -50,8 +50,15 @@ def window_report(frame, length=SEQ_LEN, horizon=HORIZON):
 class WindowDataset:
     """Duck-typed PyTorch dataset; store annual arrays once, slice on demand."""
 
-    def __init__(self, frame, starts, primary_scaler, target_scaler,
-                 length=SEQ_LEN, horizon=HORIZON):
+    def __init__(
+        self,
+        frame,
+        starts,
+        primary_scaler,
+        target_scaler,
+        length=SEQ_LEN,
+        horizon=HORIZON,
+    ):
         self.starts = np.asarray(starts, dtype=np.int64)
         self.length = length
         self.horizon = horizon

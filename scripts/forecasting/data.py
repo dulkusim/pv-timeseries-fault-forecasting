@@ -17,7 +17,11 @@ def load_year(root, site, year):
     if site not in SITES or year not in YEARS:
         raise ValueError("Unsupported site/year")
     columns = [
-        "TIMESTAMP", "Op_Mask", "InvOpStatus_Avg", TARGET, *LABELS,
+        "TIMESTAMP",
+        "Op_Mask",
+        "InvOpStatus_Avg",
+        TARGET,
+        *LABELS,
         *PRIMARY_FEATURES[:-1],
     ]
     frame = pd.read_csv(root / f"{site}_{year}.csv", usecols=columns)

@@ -19,13 +19,24 @@ def seed_all(seed):
 
 def loader(dataset, device, batch_size=128, shuffle=False):
     return DataLoader(
-        dataset, batch_size=batch_size, shuffle=shuffle, num_workers=0,
+        dataset,
+        batch_size=batch_size,
+        shuffle=shuffle,
+        num_workers=0,
         pin_memory=device.type == "cuda",
     )
 
 
-def train(model, train_loader, val_loader, device, checkpoint,
-          max_epochs=30, patience=5, learning_rate=1e-5):
+def train(
+    model,
+    train_loader,
+    val_loader,
+    device,
+    checkpoint,
+    max_epochs=30,
+    patience=5,
+    learning_rate=1e-5,
+):
     optimizer = torch.optim.RMSprop(model.parameters(), lr=learning_rate)
     criterion = nn.MSELoss()
     best = float("inf")

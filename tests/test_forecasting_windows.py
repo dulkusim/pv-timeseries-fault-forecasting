@@ -8,13 +8,13 @@ from scripts.forecasting.windows import WindowDataset, fit_scalers, window_start
 
 
 def frame(n=70):
-    index = pd.date_range('2015-01-01', periods=n, freq='min')
+    index = pd.date_range("2015-01-01", periods=n, freq="min")
     data = pd.DataFrame(1.0, index=index, columns=list(PRIMARY_FEATURES[:-1]))
     data[TARGET] = np.arange(n, dtype=float)
-    data['Op_Mask'] = 1
-    data['InvOpStatus_Avg'] = 1
+    data["Op_Mask"] = 1
+    data["InvOpStatus_Avg"] = 1
     for label in LABELS:
-        data[label] = 'NORMAL'
+        data[label] = "NORMAL"
     return data
 
 
@@ -31,19 +31,19 @@ def test_gap_and_fault():
     raw = raw.drop(raw.index[65])
     data = add_features(raw)
     assert window_starts(data).tolist() == [1, 2, 3, 4, 66, 67, 68]
-    raw.loc[raw.index[61], LABELS[0]] = 'MISSING_DATA'
+    raw.loc[raw.index[61], LABELS[0]] = "MISSING_DATA"
     data = add_features(raw)
     assert window_starts(data).tolist() == [66, 67, 68]
     assert 1 in window_starts(data, healthy=False)
 
 
 def test_weighted_scaling_and_lazy_alignment():
-    sklearn = pytest.importorskip('sklearn.preprocessing')
+    sklearn = pytest.importorskip("sklearn.preprocessing")
     data = add_features(frame())
     starts = window_starts(data)
     primary, target = fit_scalers({2015: data}, {2015: starts})
     values = data[list(PRIMARY_FEATURES)].to_numpy()
-    dense = np.concatenate([values[s:s + 60] for s in starts])
+    dense = np.concatenate([values[s : s + 60] for s in starts])
     expected = sklearn.StandardScaler().fit(dense)
     np.testing.assert_allclose(primary.mean_, expected.mean_)
     np.testing.assert_allclose(primary.scale_, expected.scale_)
