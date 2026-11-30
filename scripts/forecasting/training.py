@@ -36,6 +36,8 @@ def train(
     max_epochs=30,
     patience=5,
     learning_rate=1e-5,
+    gradient_clip=1.0,
+    min_delta=1e-6,
 ):
     optimizer = torch.optim.RMSprop(model.parameters(), lr=learning_rate)
     criterion = nn.MSELoss()
@@ -59,7 +61,7 @@ def train(
                         raise ValueError("Nonfinite loss")
                     if training:
                         loss.backward()
-                        nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                        nn.utils.clip_grad_norm_(model.parameters(), gradient_clip)
                         optimizer.step()
                     total += loss.item() * len(y)
                     count += len(y)
@@ -70,7 +72,7 @@ def train(
             {"epoch": epoch + 1, "train_loss": losses[0], "val_loss": losses[1]}
         )
         print(history[-1], flush=True)
-        if losses[1] < best - 1e-6:
+        if losses[1] < best - min_delta:
             best = losses[1]
             state = copy.deepcopy(model.state_dict())
             torch.save(state, checkpoint)

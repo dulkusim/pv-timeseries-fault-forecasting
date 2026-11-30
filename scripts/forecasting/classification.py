@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from ..config import LABELS
+from .config import LABELS
 from .data import validate_index
 
 FAULTS = {
@@ -29,7 +29,7 @@ def load_residuals(path, year):
     if not (frame.index.year == year).all():
         raise ValueError("Wrong residual year")
     available = frame["prediction_available"]
-    if not available.isin([True, False]).all():
+    if not pd.api.types.is_bool_dtype(available) or available.isna().any():
         raise ValueError("Invalid availability flag")
     finite = np.isfinite(frame[["actual_kw", "predicted_kw", "residual_kw"]]).all(
         axis=1
@@ -55,7 +55,10 @@ def binary_target(frame):
         fault[col] = values.isin(FAULTS[col])
     return pd.Series(
         np.select(
-            [fault.any(axis=1), frame[list(LABELS)].eq("NORMAL").all(axis=1)],
+            [
+                fault.any(axis=1),
+                frame[list(LABELS)].eq("NORMAL").fillna(False).all(axis=1),
+            ],
             [1.0, 0.0],
             default=np.nan,
         ),
