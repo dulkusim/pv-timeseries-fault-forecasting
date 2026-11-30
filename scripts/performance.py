@@ -45,8 +45,15 @@ def performance_features(
 
     evaluable = df["PR_evaluable"] == 1
 
-    actual_masked = actual.where(evaluable)
-    expected_masked = expected.where(evaluable)
+    valid = (
+        evaluable
+        & actual.notna()
+        & expected.notna()
+        & expected.gt(0)
+    )
+
+    actual_masked = actual.where(valid)
+    expected_masked = expected.where(valid)
 
     features = {
         "PR": pr,
@@ -90,26 +97,27 @@ def label_power(
 
     conditions = [
         df["PR_evaluable"] == 0,
+        evaluable & (df["InvPAC_kW_Avg"] < 0),
         (
             df["P_expected_AC_kW"].isna()
+            | df["P_expected_AC_kW"].le(0)
             | df["InvPAC_kW_Avg"].isna()
             | (evaluable & pr.isna())
         ),
-        evaluable & (pr >= 0) & (pr < PR_CRITICAL),
+        evaluable & (pr < PR_CRITICAL),
         evaluable & (pr >= PR_CRITICAL) & (pr < PR_SEVERE),
         evaluable & (pr >= PR_SEVERE) & (pr < PR_UNDERPERFORMANCE),
         evaluable & (pr > PR_SUSPICIOUS_HIGH),
-        evaluable & (df["InvPAC_kW_Avg"] < 0),
     ]
 
     choices = [
         "NOT_EVALUABLE",
+        "NEGATIVE_AC_POWER",
         missing_label,
         "CRITICAL_UNDERPERFORMANCE",
         "SEVERE_UNDERPERFORMANCE",
         "UNDERPERFORMANCE",
         "SUSPICIOUSLY_HIGH",
-        "NEGATIVE_AC_POWER",
     ]
 
     return pd.Series(
