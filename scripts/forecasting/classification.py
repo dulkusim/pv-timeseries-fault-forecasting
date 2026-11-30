@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from .config import LABELS
+from ..config import LABELS
 from .data import validate_index
 
 FAULTS = {
