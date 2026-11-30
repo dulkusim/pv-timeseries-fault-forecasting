@@ -251,18 +251,23 @@ def label_string(
         evaluable & ~open_circuit & (imbalance_metric > STRING_REL_DEV_THRESHOLD)
     )
 
+    missing_current = df[current_columns()].isna().any(axis=1)
+    insufficient_history = imbalance_metric.isna()
+
     conditions = [
         ~evaluable,
-        df["I_string_mean"].isna(),
         open_circuit,
         string_imbalance,
+        missing_current,
+        insufficient_history,
     ]
 
     choices = [
         "NOT_EVALUABLE",
-        "MISSING_DATA",
         "OPEN_CIRCUIT_STRING",
         "STRING_IMBALANCE",
+        "MISSING_DATA",
+        "INSUFFICIENT_DATA",
     ]
 
     labels = np.select(
