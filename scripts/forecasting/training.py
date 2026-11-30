@@ -11,7 +11,7 @@ from torch.utils.data import DataLoader
 
 def seed_all(seed):
     random.seed(seed)
-    np.random.seed(seed)
+    np.random.seed(seed)  # noqa: NPY002 - seed legacy NumPy consumers
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
@@ -66,7 +66,9 @@ def train(
             if not count:
                 raise ValueError("Empty training or validation split")
             losses.append(total / count)
-        history.append(dict(epoch=epoch + 1, train_loss=losses[0], val_loss=losses[1]))
+        history.append(
+            {"epoch": epoch + 1, "train_loss": losses[0], "val_loss": losses[1]}
+        )
         print(history[-1], flush=True)
         if losses[1] < best - 1e-6:
             best = losses[1]
