@@ -71,8 +71,15 @@ def inverter_features(
     shutdown_power = evaluable & df[policy.shutdown_column].lt(
         policy.shutdown_threshold
     )
+    # Detect loss of AC output despite substantial available DC input.
+    conversion_shutdown = (
+        evaluable
+        & pdc.gt(policy.efficiency_min_dc_kw)
+        & pac.lt(0.05)
+    )
+    shutdown_power = shutdown_power | conversion_shutdown
 
-    invalid_status = status.isna() | status.le(0)
+    invalid_status = status.le(0)
 
     if policy.invalid_status_above_five:
         invalid_status = invalid_status | status.gt(5)
@@ -86,6 +93,7 @@ def inverter_features(
             "DC_power_discrepancy": discrepancy,
             "DC_power_discrepancy_pct": (discrepancy / pdc.replace(0, np.nan) * 100),
             "inv_loading_ratio": pac / site.p_ac_max_kw,
+            "inv_dc_loading_ratio": pdc / site.p_rated_dc_kw,
             "inv_any_fault_reported": (active_flags.any(axis=1).astype(int)),
             "inv_fault_count": (active_flags.sum(axis=1).astype(int)),
             "inv_efficiency_roll5": (
@@ -114,27 +122,36 @@ def label_inverter(
         1
     )
 
-    efficiency_fault = (
+    efficiency_evaluable = (
         evaluable
         & normal_operation
         & ~shutdown
-        & df["inv_efficiency_roll5"].lt(0.85)
         & df["InvPDC_kW_Avg"].gt(policy.efficiency_min_dc_kw)
-        & df["inv_loading_ratio"].gt(0.20)
+        & df["inv_dc_loading_ratio"].gt(0.20)
+    )
+    efficiency_fault = (
+        efficiency_evaluable
+        & df["inv_efficiency_roll5"].lt(0.85)
     )
 
     conditions = [
-        df["Op_Mask"].eq(0),
+        ~evaluable,
         (df["InvPAC_kW_Avg"].isna() | df["InvPDC_kW_Avg"].isna()),
         shutdown,
+        status.isna(),
         efficiency_fault,
+        ~efficiency_evaluable,
+        df["inv_efficiency_roll5"].isna(),
     ]
 
     choices = [
         "NOT_EVALUABLE",
         "MISSING_DATA",
         "INVERTER_SHUTDOWN",
+        "MISSING_DATA",
         "INVERTER_EFFICIENCY_FAULT",
+        "NOT_EVALUABLE",
+        "INSUFFICIENT_DATA",
     ]
 
     return pd.Series(
