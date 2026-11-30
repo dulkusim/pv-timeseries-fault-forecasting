@@ -64,6 +64,22 @@ def check_sentinels(
         raise ValueError(f"Sentinel fill values detected (column: count): {found}")
 
 
+def replace_sentinels(
+    df: pd.DataFrame,
+    values: tuple[float, ...] = (-999, -9999, -99999, -999999),
+) -> dict:
+    """Replace explicit sentinel values with NaN in place and report counts."""
+    replaced = {}
+    for column in df.columns:
+        numeric = pd.to_numeric(df[column], errors="coerce")
+        mask = numeric.isin(values)
+        count = int(mask.sum())
+        if count:
+            df.loc[mask, column] = float("nan")
+            replaced[column] = count
+    return replaced
+
+
 def cross_check_with_inverter_flags(df: pd.DataFrame) -> pd.DataFrame:
     """Return correctly grouped shutdown and physics/reported count comparisons."""
     power = df["inv_shutdown_power_flag"].eq(1)

@@ -1,7 +1,7 @@
 """Fixed site-specific training references; no validation/test fitting."""
 import pandas as pd
 from .io import load_site_year
-from .qa import check_year_coverage, check_sentinels
+from .qa import check_year_coverage, check_sentinels, replace_sentinels
 from .labeling import run_labeling
 from .strings import fit_string_baselines
 
@@ -11,6 +11,11 @@ def validate_input(df, year):
     coverage = check_year_coverage(df, year)
     if coverage["duplicate_timestamps"] or coverage["off_grid_count"] or not df.index.is_monotonic_increasing:
         raise ValueError("Invalid timestamp grid; inspect coverage")
+    replaced = replace_sentinels(df)
+    coverage["sentinel_replacements"] = replaced
+    coverage["sentinel_replacements_total"] = sum(replaced.values())
+    if replaced:
+        print(f"Converted {sum(replaced.values()):,} sentinel values to NaN across {len(replaced)} columns.")
     check_sentinels(df)
     return coverage
 
