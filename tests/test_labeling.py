@@ -56,12 +56,13 @@ def test_rolling_pr_weights_by_expected_power_and_skips_unevaluable_rows():
             "InvPAC_kW_Avg": [10, 30, 999, 10],
             "P_expected_AC_kW": [10, 60, 0, 20],
             "PR_evaluable": [1, 1, 0, 1],
-        }
+        },
+        index=pd.date_range("2015-01-01", periods=4, freq="min"),
     )
     result = performance_features(frame)
-    assert pd.isna(result.loc[2, "PR"])
+    assert pd.isna(result["PR"].iloc[2])
     assert result["PR_roll_5min_weighted"].iloc[:3].isna().all()
-    assert result.loc[3, "PR_roll_5min_weighted"] == pytest.approx(50 / 90)
+    assert result["PR_roll_5min_weighted"].iloc[3] == pytest.approx(50 / 90)
 
 
 @pytest.mark.parametrize(
@@ -116,7 +117,11 @@ def test_string_baselines_use_per_string_medians_of_evaluable_rows():
     ],
 )
 def test_inverter_shutdown_and_reported_fault_policies(policy, power, status, reported):
-    frame = pd.DataFrame(0.0, index=range(4), columns=list(FAULT_FLAG_COLUMNS))
+    frame = pd.DataFrame(
+        0.0,
+        index=pd.date_range("2015-01-01", periods=4, freq="min"),
+        columns=list(FAULT_FLAG_COLUMNS),
+    )
     frame = frame.assign(
         Op_Mask=[1, 1, 1, 0],
         POA_fused=[800, 800, 800, 0],
@@ -130,8 +135,10 @@ def test_inverter_shutdown_and_reported_fault_policies(policy, power, status, re
     assert features["inv_shutdown_power_flag"].tolist() == power
     assert features["inv_shutdown_status_flag"].tolist() == status
     assert features["inv_any_fault_reported"].tolist() == reported
+    # Non-shutdown rows in this fixture lack sufficient DC loading
+    # or a valid operating status for efficiency evaluation.
     expected = [
-        "INVERTER_SHUTDOWN" if p or s else "NORMAL"
+        "INVERTER_SHUTDOWN" if p or s else "NOT_EVALUABLE"
         for p, s in zip(power[:3], status[:3], strict=True)
     ]
     assert label_inverter(frame.join(features), policy=policy).tolist() == [

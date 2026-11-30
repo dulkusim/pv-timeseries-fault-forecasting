@@ -1,9 +1,8 @@
 import numpy as np
 import pandas as pd
 
-from .temporal import minute_rolling
-
 from .config import SiteConfig
+from .temporal import minute_rolling
 
 N_STRINGS = 7
 
@@ -80,9 +79,9 @@ def string_aggregates(df: pd.DataFrame) -> pd.DataFrame:
             df[f"ShuntCurrent_A_Avg_{i}"] - i_mean
         ) / i_std.replace(0, np.nan)
 
-    features["I_string_cv_roll5"] = (
-        minute_rolling(features["I_string_cv"], window=5, min_periods=3).mean()
-    )
+    features["I_string_cv_roll5"] = minute_rolling(
+        features["I_string_cv"], window=5, min_periods=3
+    ).mean()
 
     return pd.DataFrame(features, index=df.index)
 
@@ -202,8 +201,8 @@ def apply_string_baselines(
 
     features["I_rel_dev_max"] = max_deviation
     features["I_rel_dev_std"] = deviations.std(axis=1)
-    features["I_rel_dev_max_roll5"] = minute_rolling(max_deviation, 
-        window=5, min_periods=3
+    features["I_rel_dev_max_roll5"] = minute_rolling(
+        max_deviation, window=5, min_periods=3
     ).mean()
 
     return pd.DataFrame(features, index=df.index)
@@ -244,7 +243,8 @@ def label_string(
 
         core_max = df[core_columns].abs().max(axis=1)
 
-        imbalance_metric = minute_rolling(core_max, 
+        imbalance_metric = minute_rolling(
+            core_max,
             window=5,
             min_periods=3,
         ).mean()

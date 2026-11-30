@@ -1,8 +1,6 @@
 import numpy as np
 import pandas as pd
 
-from .temporal import minute_rolling
-
 from .config import (
     PR_CRITICAL,
     PR_SEVERE,
@@ -10,6 +8,7 @@ from .config import (
     PR_UNDERPERFORMANCE,
     SiteConfig,
 )
+from .temporal import minute_rolling
 
 
 def expected_power(
@@ -47,12 +46,7 @@ def performance_features(
 
     evaluable = df["PR_evaluable"] == 1
 
-    valid = (
-        evaluable
-        & actual.notna()
-        & expected.notna()
-        & expected.gt(0)
-    )
+    valid = evaluable & actual.notna() & expected.notna() & expected.gt(0)
 
     actual_masked = actual.where(valid)
     expected_masked = expected.where(valid)
@@ -66,19 +60,22 @@ def performance_features(
         (15, 8),
         (60, 30),
     ):
-        numerator = minute_rolling(actual_masked, 
+        numerator = minute_rolling(
+            actual_masked,
             window=window,
             min_periods=min_periods,
         ).sum()
 
-        denominator = minute_rolling(expected_masked, 
+        denominator = minute_rolling(
+            expected_masked,
             window=window,
             min_periods=min_periods,
         ).sum()
 
         features[f"PR_roll_{window}min_weighted"] = numerator / denominator
 
-    features["PR_roll_std_15min"] = minute_rolling(pr, 
+    features["PR_roll_std_15min"] = minute_rolling(
+        pr,
         window=15,
         min_periods=8,
     ).std()

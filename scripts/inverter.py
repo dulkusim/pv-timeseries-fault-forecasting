@@ -3,9 +3,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from .temporal import minute_rolling
-
 from .config import SiteConfig
+from .temporal import minute_rolling
 
 FAULT_FLAG_COLUMNS = (
     "InvMainFault_Max",
@@ -74,11 +73,7 @@ def inverter_features(
         policy.shutdown_threshold
     )
     # Detect loss of AC output despite substantial available DC input.
-    conversion_shutdown = (
-        evaluable
-        & pdc.gt(policy.efficiency_min_dc_kw)
-        & pac.lt(0.05)
-    )
+    conversion_shutdown = evaluable & pdc.gt(policy.efficiency_min_dc_kw) & pac.lt(0.05)
     shutdown_power = shutdown_power | conversion_shutdown
 
     invalid_status = status.le(0)
@@ -131,10 +126,7 @@ def label_inverter(
         & df["InvPDC_kW_Avg"].gt(policy.efficiency_min_dc_kw)
         & df["inv_dc_loading_ratio"].gt(0.20)
     )
-    efficiency_fault = (
-        efficiency_evaluable
-        & df["inv_efficiency_roll5"].lt(0.85)
-    )
+    efficiency_fault = efficiency_evaluable & df["inv_efficiency_roll5"].lt(0.85)
 
     conditions = [
         ~evaluable,
