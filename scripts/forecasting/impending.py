@@ -8,7 +8,14 @@ import pandas as pd
 
 from .classification import load_residuals
 from .config import TEST_YEAR, TRAIN_YEARS, VALIDATION_YEAR, YEARS
-from .multilabel import FAULT_TYPES, PARAMS, eligible, metrics, select_threshold, targets
+from .multilabel import (
+    FAULT_TYPES,
+    PARAMS,
+    eligible,
+    metrics,
+    select_threshold,
+    targets,
+)
 
 HORIZONS = (60, 360, 1440)
 MODES = ("occurrence", "onset")
@@ -65,9 +72,12 @@ def run(source, destination, site, *, weighted=True, modes=MODES, horizons=HORIZ
     if not (source / "COMPLETE").is_file():
         raise ValueError("Incomplete Stage 1")
     config = json.loads((source / "config.json").read_text())
-    if (config["site"] != site or tuple(config["train_years"]) != TRAIN_YEARS
-            or config["validation_year"] != VALIDATION_YEAR
-            or config["test_year"] != TEST_YEAR):
+    if (
+        config["site"] != site
+        or tuple(config["train_years"]) != TRAIN_YEARS
+        or config["validation_year"] != VALIDATION_YEAR
+        or config["test_year"] != TEST_YEAR
+    ):
         raise ValueError("Stage 1 provenance mismatch")
     frames = {y: load_residuals(source / f"residuals_{y}.csv", y) for y in YEARS}
     truth = {y: targets(f) for y, f in frames.items()}
@@ -96,15 +106,25 @@ def run(source, destination, site, *, weighted=True, modes=MODES, horizons=HORIZ
                     positive = labels[y].eq(1)
                     n = int(selected[y].sum())
                     p = int((selected[y] & positive).sum())
-                    coverage.append({"mode": mode, "horizon_min": h, "fault": fault,
-                                     "year": y, "known": int(known.sum()),
-                                     "known_positive": int((known & positive).sum()),
-                                     "selected": n, "selected_positive": p,
-                                     "positive_rate": p / n if n else None})
+                    coverage.append(
+                        {
+                            "mode": mode,
+                            "horizon_min": h,
+                            "fault": fault,
+                            "year": y,
+                            "known": int(known.sum()),
+                            "known_positive": int((known & positive).sum()),
+                            "selected": n,
+                            "selected_positive": p,
+                            "positive_rate": p / n if n else None,
+                        }
+                    )
                     outputs[y][f"target_{fault}"] = labels[y]
                     outputs[y][f"prob_{fault}"] = np.nan
                     outputs[y][f"pred_{fault}"] = np.nan
-                x = pd.concat([frames[y].loc[selected[y], list(FEATURES)] for y in TRAIN_YEARS])
+                x = pd.concat(
+                    [frames[y].loc[selected[y], list(FEATURES)] for y in TRAIN_YEARS]
+                )
                 target = pd.concat([labels[y].loc[selected[y]] for y in TRAIN_YEARS])
                 pos, neg = int(target.sum()), int(len(target) - target.sum())
                 head = {"train_positive": pos, "train_negative": neg, "threshold": None}
@@ -122,32 +142,63 @@ def run(source, destination, site, *, weighted=True, modes=MODES, horizons=HORIZ
                             frames[y].loc[masks[y], list(FEATURES)]
                         )[:, 1]
                 v = VALIDATION_YEAR
-                threshold = select_threshold(labels[v].loc[selected[v]],
-                                             outputs[v].loc[selected[v], f"prob_{fault}"])
-                head.update(threshold=threshold, params=params,
-                            status="ready" if threshold is not None else "no_validation_class")
+                threshold = select_threshold(
+                    labels[v].loc[selected[v]],
+                    outputs[v].loc[selected[v], f"prob_{fault}"],
+                )
+                head.update(
+                    threshold=threshold,
+                    params=params,
+                    status="ready" if threshold is not None else "no_validation_class",
+                )
                 for y in YEARS:
                     if threshold is not None:
                         outputs[y].loc[masks[y], f"pred_{fault}"] = (
                             outputs[y].loc[masks[y], f"prob_{fault}"] >= threshold
                         ).astype(int)
                     if y in (VALIDATION_YEAR, TEST_YEAR):
-                        for policy, cut in (("default", 0.5), ("validation", threshold)):
-                            reports.append({"mode": mode, "horizon_min": h, "fault": fault,
-                                            "year": y, "policy": policy,
-                                            **metrics(labels[y].loc[selected[y]],
-                                                      outputs[y].loc[selected[y], f"prob_{fault}"], cut)})
+                        for policy, cut in (
+                            ("default", 0.5),
+                            ("validation", threshold),
+                        ):
+                            reports.append(
+                                {
+                                    "mode": mode,
+                                    "horizon_min": h,
+                                    "fault": fault,
+                                    "year": y,
+                                    "policy": policy,
+                                    **metrics(
+                                        labels[y].loc[selected[y]],
+                                        outputs[y].loc[selected[y], f"prob_{fault}"],
+                                        cut,
+                                    ),
+                                }
+                            )
             for y, output in outputs.items():
-                output.to_csv(destination / f"{mode}_{h}m_{y}.csv", index_label="TIMESTAMP")
+                output.to_csv(
+                    destination / f"{mode}_{h}m_{y}.csv", index_label="TIMESTAMP"
+                )
             print(f"Completed {mode}, {h} minutes", flush=True)
     coverage, report = pd.DataFrame(coverage), pd.DataFrame(reports)
     coverage.to_csv(destination / "coverage.csv", index=False)
     report.to_csv(destination / "metrics.csv", index=False)
-    manifest = {"site": site, "stage1_path": str(source), "stage1_config": config,
-                "features": FEATURES, "weighted": weighted, "modes": modes,
-                "horizons_min": horizons, "heads": heads, "threshold_year": VALIDATION_YEAR,
-                "xgboost_version": xgb.__version__, "night_policy": "ignore_known_nonoperating",
-                "onset_policy": "currently_known_absent_then_future_present"}
-    (destination / "config.json").write_text(json.dumps(manifest, indent=2, allow_nan=False))
+    manifest = {
+        "site": site,
+        "stage1_path": str(source),
+        "stage1_config": config,
+        "features": FEATURES,
+        "weighted": weighted,
+        "modes": modes,
+        "horizons_min": horizons,
+        "heads": heads,
+        "threshold_year": VALIDATION_YEAR,
+        "xgboost_version": xgb.__version__,
+        "night_policy": "ignore_known_nonoperating",
+        "onset_policy": "currently_known_absent_then_future_present",
+    }
+    (destination / "config.json").write_text(
+        json.dumps(manifest, indent=2, allow_nan=False)
+    )
     (destination / "COMPLETE").write_text("Finished; inspect head statuses.\n")
     return coverage, report, heads

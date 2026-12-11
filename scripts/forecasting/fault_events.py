@@ -6,20 +6,25 @@ import pandas as pd
 
 def grid_inputs(status, operating):
     idx = status.index
-    if (not isinstance(idx, pd.DatetimeIndex) or idx.empty
-            or idx.has_duplicates or not idx.is_monotonic_increasing
-            or not idx.equals(idx.floor('min')) or not idx.equals(operating.index)):
-        raise ValueError('Invalid aligned minute index')
+    if (
+        not isinstance(idx, pd.DatetimeIndex)
+        or idx.empty
+        or idx.has_duplicates
+        or not idx.is_monotonic_increasing
+        or not idx.equals(idx.floor("min"))
+        or not idx.equals(operating.index)
+    ):
+        raise ValueError("Invalid aligned minute index")
     if not status.dropna().isin([0, 1]).all():
-        raise ValueError('Invalid status')
-    grid = pd.date_range(idx[0], idx[-1], freq='min')
+        raise ValueError("Invalid status")
+    grid = pd.date_range(idx[0], idx[-1], freq="min")
     return status.reindex(grid), operating.reindex(grid)
 
 
 def future_evidence(status, operating, horizon):
     """Count evidence in (t,t+h], on a complete wall-clock grid within a split."""
     if horizon < 1 or not isinstance(horizon, int):
-        raise ValueError('Invalid horizon')
+        raise ValueError("Invalid horizon")
     s, op = grid_inputs(status, operating)
     n = len(s)
     start = np.arange(n) + 1
@@ -33,24 +38,36 @@ def future_evidence(status, operating, horizon):
     operating_count = count(op.eq(1))
     missing = count(~op.isin([0, 1]))
     # NOT_EVALUABLE during operation remains unknown, not a negative.
-    coverage = np.divide(known, operating_count, out=np.zeros(n),
-                         where=operating_count > 0)
-    return pd.DataFrame({'positive': count(op.eq(1) & s.eq(1)),
-                         'known': known, 'operating': operating_count,
-                         'missing': missing, 'coverage': coverage,
-                         'full': start + horizon <= n}, index=s.index).reindex(status.index)
+    coverage = np.divide(
+        known, operating_count, out=np.zeros(n), where=operating_count > 0
+    )
+    return pd.DataFrame(
+        {
+            "positive": count(op.eq(1) & s.eq(1)),
+            "known": known,
+            "operating": operating_count,
+            "missing": missing,
+            "coverage": coverage,
+            "full": start + horizon <= n,
+        },
+        index=s.index,
+    ).reindex(status.index)
 
 
-def qualified_target(evidence, status, operating, coverage, mode='occurrence'):
+def qualified_target(evidence, status, operating, coverage, mode="occurrence"):
     """Apply identical coverage requirements to positives and negatives."""
-    if not 0 < coverage <= 1 or mode not in ('occurrence', 'onset'):
-        raise ValueError('Invalid target policy')
-    valid = (evidence['full'] & evidence['missing'].eq(0)
-             & evidence['known'].gt(0) & evidence['coverage'].ge(coverage)
-             & operating.eq(1))
-    if mode == 'onset':
+    if not 0 < coverage <= 1 or mode not in ("occurrence", "onset"):
+        raise ValueError("Invalid target policy")
+    valid = (
+        evidence["full"]
+        & evidence["missing"].eq(0)
+        & evidence["known"].gt(0)
+        & evidence["coverage"].ge(coverage)
+        & operating.eq(1)
+    )
+    if mode == "onset":
         valid &= status.eq(0)
-    return evidence['positive'].gt(0).astype(float).where(valid)
+    return evidence["positive"].gt(0).astype(float).where(valid)
 
 
 def observed_events(status, operating):
@@ -60,8 +77,13 @@ def observed_events(status, operating):
     starts = active & ~active.shift(1, fill_value=False)
     ends = active & ~active.shift(-1, fill_value=False)
     confirmed = s.shift(1).eq(0) & op.shift(1).eq(1)
-    return pd.DataFrame({'start': s.index[starts], 'end': s.index[ends],
-                         'confirmed_onset': confirmed.loc[starts].to_numpy()})
+    return pd.DataFrame(
+        {
+            "start": s.index[starts],
+            "end": s.index[ends],
+            "confirmed_onset": confirmed.loc[starts].to_numpy(),
+        }
+    )
 
 
 def fault_state(status, operating):

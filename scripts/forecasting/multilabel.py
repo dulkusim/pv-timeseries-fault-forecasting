@@ -73,7 +73,10 @@ def metrics(y, scores, threshold):
     fn = int(((y == 1) & ~pred).sum())
     tn = int(((y == 0) & ~pred).sum())
     result.update(
-        tp=tp, fp=fp, fn=fn, tn=tn,
+        tp=tp,
+        fp=fp,
+        fn=fn,
+        tn=tn,
         precision=tp / (tp + fp) if tp + fp else 0.0,
         recall=tp / (tp + fn) if tp + fn else None,
         f1=2 * tp / (2 * tp + fp + fn) if 2 * tp + fp + fn else None,
@@ -109,12 +112,16 @@ def run(source, destination, site, *, weighted=False, params=None):
         for y in YEARS:
             known = frames[y]["Op_Mask"].eq(1) & truth[y][fault].notna()
             positive = truth[y][fault].eq(1)
-            coverage.append({
-                "year": y, "fault": fault, "known": int(known.sum()),
-                "known_positive": int((known & positive).sum()),
-                "selected": int(selected[y].sum()),
-                "selected_positive": int((selected[y] & positive).sum()),
-            })
+            coverage.append(
+                {
+                    "year": y,
+                    "fault": fault,
+                    "known": int(known.sum()),
+                    "known_positive": int((known & positive).sum()),
+                    "selected": int(selected[y].sum()),
+                    "selected_positive": int((selected[y] & positive).sum()),
+                }
+            )
             outputs[y][f"target_{fault}"] = truth[y][fault]
             outputs[y][f"prob_{fault}"] = np.nan
             outputs[y][f"pred_{fault}"] = np.nan
@@ -140,8 +147,11 @@ def run(source, destination, site, *, weighted=False, params=None):
             truth[v].loc[selected[v], fault],
             outputs[v].loc[selected[v], f"prob_{fault}"],
         )
-        head.update(threshold=threshold, params=options,
-                    status="ready" if threshold is not None else "no_validation_class")
+        head.update(
+            threshold=threshold,
+            params=options,
+            status="ready" if threshold is not None else "no_validation_class",
+        )
         for y in YEARS:
             if threshold is not None:
                 outputs[y].loc[masks[y], f"pred_{fault}"] = (
@@ -149,9 +159,18 @@ def run(source, destination, site, *, weighted=False, params=None):
                 ).astype(int)
             if y in (VALIDATION_YEAR, TEST_YEAR):
                 for name, cut in (("default", 0.5), ("validation", threshold)):
-                    reports.append({"year": y, "fault": fault, "policy": name,
-                                    **metrics(truth[y].loc[selected[y], fault],
-                                              outputs[y].loc[selected[y], f"prob_{fault}"], cut)})
+                    reports.append(
+                        {
+                            "year": y,
+                            "fault": fault,
+                            "policy": name,
+                            **metrics(
+                                truth[y].loc[selected[y], fault],
+                                outputs[y].loc[selected[y], f"prob_{fault}"],
+                                cut,
+                            ),
+                        }
+                    )
     for y, output in outputs.items():
         output.to_csv(destination / f"multilabel_{y}.csv", index_label="TIMESTAMP")
     coverage = pd.DataFrame(coverage)
@@ -168,13 +187,29 @@ def run(source, destination, site, *, weighted=False, params=None):
             continue
         tp, fp, fn = (float(rows[c].sum()) for c in ("tp", "fp", "fn"))
         denom = 2 * tp + fp + fn
-        aggregate.append({"year": y, "evaluated_heads": len(rows),
-                          "micro_f1": 2 * tp / denom if denom else None,
-                          "macro_f1": rows.f1.mean()})
+        aggregate.append(
+            {
+                "year": y,
+                "evaluated_heads": len(rows),
+                "micro_f1": 2 * tp / denom if denom else None,
+                "macro_f1": rows.f1.mean(),
+            }
+        )
     pd.DataFrame(aggregate).to_csv(destination / "aggregate_metrics.csv", index=False)
-    manifest = {"site": site, "stage1_path": str(source), "stage1_config": config,
-                "features": FEATURES, "weighted": weighted, "heads": heads,
-                "xgboost_version": xgb.__version__, "threshold_year": VALIDATION_YEAR}
-    (destination / "config.json").write_text(json.dumps(manifest, indent=2, allow_nan=False))
-    (destination / "COMPLETE").write_text("Multilabel run finished; inspect head statuses.\n")
+    manifest = {
+        "site": site,
+        "stage1_path": str(source),
+        "stage1_config": config,
+        "features": FEATURES,
+        "weighted": weighted,
+        "heads": heads,
+        "xgboost_version": xgb.__version__,
+        "threshold_year": VALIDATION_YEAR,
+    }
+    (destination / "config.json").write_text(
+        json.dumps(manifest, indent=2, allow_nan=False)
+    )
+    (destination / "COMPLETE").write_text(
+        "Multilabel run finished; inspect head statuses.\n"
+    )
     return coverage, report, pd.DataFrame(aggregate), heads
