@@ -28,9 +28,9 @@ def causal_filter(values, lengths, start, transition, means, variances):
         raise ValueError("Invalid segment lengths")
     variances = np.maximum(variances, 1e-6)
     delta = values[:, None, :] - means[None, :, :]
-    log_emission = -0.5 * (
-        np.log(2 * np.pi * variances) + delta**2 / variances
-    ).sum(axis=2)
+    log_emission = -0.5 * (np.log(2 * np.pi * variances) + delta**2 / variances).sum(
+        axis=2
+    )
     likelihood = np.exp(log_emission - log_emission.max(axis=1, keepdims=True))
     out = np.empty_like(likelihood)
     offset = 0
@@ -57,9 +57,14 @@ def fit_hmm(observations, lengths, *, seed=42, max_iter=25):
     scaler = StandardScaler().fit(observations)
     x = scaler.transform(observations)
     model = GaussianHMM(
-        n_components=3, covariance_type="diag", n_iter=max_iter,
-        tol=1e-3, min_covar=1e-3, random_state=seed,
-        startprob_prior=1.1, transmat_prior=1.1,
+        n_components=3,
+        covariance_type="diag",
+        n_iter=max_iter,
+        tol=1e-3,
+        min_covar=1e-3,
+        random_state=seed,
+        startprob_prior=1.1,
+        transmat_prior=1.1,
     )
     model.fit(x, lengths=lengths.tolist())
     cov = np.asarray(model.covars_)
@@ -71,9 +76,9 @@ def fit_hmm(observations, lengths, *, seed=42, max_iter=25):
     gamma = causal_filter(x, lengths, start, trans, means, cov)
     # Align arbitrary hidden-state IDs to the three Stage 2 probability columns.
     # This is a training-only association, not proof of physical state semantics.
-    association = (gamma.T @ observations[:, 1:4]) / gamma.sum(axis=0)[
-        :, None
-    ].clip(1e-12)
+    association = (gamma.T @ observations[:, 1:4]) / gamma.sum(axis=0)[:, None].clip(
+        1e-12
+    )
     hidden, semantic = linear_sum_assignment(-association)
     order = hidden[np.argsort(semantic)]
     parameters = {
@@ -97,6 +102,10 @@ def infer(observations, lengths, params):
         params["scaler_scale"]
     )
     return causal_filter(
-        x, lengths, np.array(params["start"]), np.array(params["transition"]),
-        np.array(params["means"]), np.array(params["variances"]),
+        x,
+        lengths,
+        np.array(params["start"]),
+        np.array(params["transition"]),
+        np.array(params["means"]),
+        np.array(params["variances"]),
     )

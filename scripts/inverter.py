@@ -42,6 +42,22 @@ REVISED_INVERTER_POLICY = InverterPolicy(
 )
 
 
+def efficiency_operating_mask(df, shutdown, dc_loading_ratio, policy):
+    """Shared eligibility for both the efficiency feature and its label."""
+    status = df["InvOpStatus_Avg"]
+    return (
+        df["Op_Mask"].eq(1)
+        & df["POA_fused"].ge(100)
+        & status.gt(0)
+        & status.le(5)
+        & ~shutdown
+        & np.isfinite(df["InvPAC_kW_Avg"])
+        & np.isfinite(df["InvPDC_kW_Avg"])
+        & df["InvPDC_kW_Avg"].gt(policy.efficiency_min_dc_kw)
+        & dc_loading_ratio.gt(0.20)
+    )
+
+
 def inverter_features(
     df: pd.DataFrame,
     site: SiteConfig,
@@ -83,18 +99,31 @@ def inverter_features(
 
     shutdown_status = evaluable & invalid_status
 
+    dc_loading = pdc / site.p_rated_dc_kw
+    efficiency_evaluable = efficiency_operating_mask(
+        df, shutdown_power | shutdown_status, dc_loading, policy
+    )
+    # Retain raw efficiency for diagnosis; never clip it into a healthy value.
+    physical = np.isfinite(efficiency) & efficiency.between(0, 1)
+    valid_efficiency = efficiency_evaluable & physical
+
     return pd.DataFrame(
         {
             "inv_efficiency": efficiency,
             "inv_efficiency_clipped": efficiency_clipped,
+            "inv_efficiency_out_of_bounds": (
+                np.isfinite(efficiency) & ~physical
+            ).astype(int),
             "DC_power_discrepancy": discrepancy,
             "DC_power_discrepancy_pct": (discrepancy / pdc.replace(0, np.nan) * 100),
             "inv_loading_ratio": pac / site.p_ac_max_kw,
-            "inv_dc_loading_ratio": pdc / site.p_rated_dc_kw,
+            "inv_dc_loading_ratio": dc_loading,
             "inv_any_fault_reported": (active_flags.any(axis=1).astype(int)),
             "inv_fault_count": (active_flags.sum(axis=1).astype(int)),
             "inv_efficiency_roll5": (
-                minute_rolling(efficiency_clipped, window=5, min_periods=3).mean()
+                minute_rolling(
+                    efficiency, window=5, min_periods=3, eligible=valid_efficiency
+                ).mean()
             ),
             "inv_shutdown_power_flag": (shutdown_power.astype(int)),
             "inv_shutdown_status_flag": (shutdown_status.astype(int)),
@@ -113,26 +142,24 @@ def label_inverter(
 
     status = df["InvOpStatus_Avg"]
 
-    normal_operation = status.gt(0) & status.le(5)
-
     shutdown = df["inv_shutdown_power_flag"].eq(1) | df["inv_shutdown_status_flag"].eq(
         1
     )
 
-    efficiency_evaluable = (
-        evaluable
-        & normal_operation
-        & ~shutdown
-        & df["InvPDC_kW_Avg"].gt(policy.efficiency_min_dc_kw)
-        & df["inv_dc_loading_ratio"].gt(0.20)
+    efficiency_evaluable = efficiency_operating_mask(
+        df, shutdown, df["inv_dc_loading_ratio"], policy
+    )
+    invalid_efficiency = efficiency_evaluable & (
+        ~np.isfinite(df["inv_efficiency"]) | ~df["inv_efficiency"].between(0, 1)
     )
     efficiency_fault = efficiency_evaluable & df["inv_efficiency_roll5"].lt(0.85)
 
     conditions = [
         ~evaluable,
-        (df["InvPAC_kW_Avg"].isna() | df["InvPDC_kW_Avg"].isna()),
+        (~np.isfinite(df["InvPAC_kW_Avg"]) | ~np.isfinite(df["InvPDC_kW_Avg"])),
         shutdown,
         status.isna(),
+        invalid_efficiency,
         efficiency_fault,
         ~efficiency_evaluable,
         df["inv_efficiency_roll5"].isna(),
@@ -142,6 +169,7 @@ def label_inverter(
         "NOT_EVALUABLE",
         "MISSING_DATA",
         "INVERTER_SHUTDOWN",
+        "MISSING_DATA",
         "MISSING_DATA",
         "INVERTER_EFFICIENCY_FAULT",
         "NOT_EVALUABLE",

@@ -28,12 +28,12 @@ def event_metrics(status, prediction, operating, horizon=0):
             hits += 1
             delays.append((alarms[i] - event.start).total_seconds() / 60)
     n = int(events.confirmed_onset.sum()) if horizon else len(events)
-    return dict(
-        events=n,
-        detected=hits,
-        event_recall=hits / n if n else None,
-        mean_signed_delay_min=float(np.mean(delays)) if delays else None,
-    )
+    return {
+        "events": n,
+        "detected": hits,
+        "event_recall": hits / n if n else None,
+        "mean_signed_delay_min": float(np.mean(delays)) if delays else None,
+    }
 
 
 def freeze(source, detection, future, destination, *, experiment=None):
@@ -56,7 +56,9 @@ def freeze(source, detection, future, destination, *, experiment=None):
         if not (folder / "COMPLETE").is_file():
             raise ValueError(f"Incomplete run: {folder}")
         manifest = json.loads((folder / "config.json").read_text())
-        if manifest["feature_config"] != config or Path(manifest["source"]) != Path(source):
+        if manifest["feature_config"] != config or Path(manifest["source"]) != Path(
+            source
+        ):
             raise ValueError("Feature provenance mismatch")
         truth = make_targets(frames, is_future, manifest["coverage"])
         table = pd.read_csv(folder / "metrics.csv")
@@ -74,7 +76,7 @@ def freeze(source, detection, future, destination, *, experiment=None):
                 else "f1"
             )
             if metric not in candidates or candidates[metric].dropna().empty:
-                selected.append(dict(head=head, status="unavailable_validation"))
+                selected.append({"head": head, "status": "unavailable_validation"})
                 continue
             best = candidates.sort_values(
                 [metric, "experiment"], ascending=[False, True]
@@ -90,13 +92,13 @@ def freeze(source, detection, future, destination, *, experiment=None):
             model = XGBClassifier()
             model.load_model(folder / "models" / f"{tag}_{head}.json")
             selected.append(
-                dict(
-                    head=head,
-                    experiment=tag,
-                    status="selected",
-                    classes=entry["classes"],
-                    threshold=entry["threshold"],
-                )
+                {
+                    "head": head,
+                    "experiment": tag,
+                    "status": "selected",
+                    "classes": entry["classes"],
+                    "threshold": entry["threshold"],
+                }
             )
             for year in YEARS:
                 for k in classes:
@@ -125,7 +127,9 @@ def freeze(source, detection, future, destination, *, experiment=None):
                     )
                 elif head.startswith("onset_"):
                     _, horizon, fault = head.split("_", 2)
-                    observed_head = "binary" if fault == "ANY_FAULT" else f"multi_{fault}"
+                    observed_head = (
+                        "binary" if fault == "ANY_FAULT" else f"multi_{fault}"
+                    )
                     reports.append(
                         dict(
                             head=head,
@@ -193,8 +197,12 @@ def freeze(source, detection, future, destination, *, experiment=None):
     coverage_rows = []
     for year, frame in outputs.items():
         valid = eligible[year] & frame[core].notna().all(axis=1)
-        state_valid = frame.loc[valid, ["state_score_0", "state_score_1", "state_score_2"]]
-        if len(state_valid) and not np.allclose(state_valid.sum(axis=1), 1.0, atol=1e-5):
+        state_valid = frame.loc[
+            valid, ["state_score_0", "state_score_1", "state_score_2"]
+        ]
+        if len(state_valid) and not np.allclose(
+            state_valid.sum(axis=1), 1.0, atol=1e-5
+        ):
             raise ValueError(f"Invalid state probabilities for {year}")
         if year == 2015 and valid.any():
             raise ValueError("Unexpected 2015 training scores")
@@ -202,30 +210,37 @@ def freeze(source, detection, future, destination, *, experiment=None):
             for mode in ("occurrence", "onset"):
                 target = frame[f"{mode}_{horizon}_ANY_FAULT_target"]
                 coverage_rows.append(
-                    dict(
-                        year=year, mode=mode, horizon_min=horizon,
-                        eligible_rows=int(eligible[year].sum()),
-                        core_score_rows=int(valid.sum()),
-                        qualified_rows=int((valid & target.notna()).sum()),
-                        positives=int((valid & target.eq(1)).sum()),
-                        negatives=int((valid & target.eq(0)).sum()),
-                    )
+                    {
+                        "year": year,
+                        "mode": mode,
+                        "horizon_min": horizon,
+                        "eligible_rows": int(eligible[year].sum()),
+                        "core_score_rows": int(valid.sum()),
+                        "qualified_rows": int((valid & target.notna()).sum()),
+                        "positives": int((valid & target.eq(1)).sum()),
+                        "negatives": int((valid & target.eq(0)).sum()),
+                    }
                 )
         if year >= 2016 and not valid.any():
             raise ValueError(f"No usable chronological downstream scores in {year}")
         frame.to_csv(destination / f"handoff_{year}.csv", index_label="TIMESTAMP")
-    pd.DataFrame(coverage_rows).to_csv(destination / "handoff_coverage.csv", index=False)
+    pd.DataFrame(coverage_rows).to_csv(
+        destination / "handoff_coverage.csv", index=False
+    )
     pd.DataFrame(reports).to_csv(destination / "event_metrics.csv", index=False)
     (destination / "config.json").write_text(
         json.dumps(
-            dict(
-                selected=selected,
-                experiment=experiment,
-                detection_source=str(detection),
-                future_source=str(future),
-                feature_config=config,
-                training_scores="2016 expanding window; 2015 unavailable; Stage1 residuals remain in-sample; selection uses 2017",
-            ),
+            {
+                "selected": selected,
+                "experiment": experiment,
+                "detection_source": str(detection),
+                "future_source": str(future),
+                "feature_config": config,
+                "training_scores": (
+                    "2016 expanding window; 2015 unavailable; "
+                    "Stage1 residuals remain in-sample; selection uses 2017"
+                ),
+            },
             indent=2,
         )
     )
@@ -233,4 +248,3 @@ def freeze(source, detection, future, destination, *, experiment=None):
         "Conditional handoff; upstream residual leakage not resolved."
     )
     return pd.DataFrame(reports)
-

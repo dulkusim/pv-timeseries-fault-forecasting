@@ -41,9 +41,13 @@ def test_head_selection_uses_no_test_year_and_excludes_degenerate_target():
     a = "occurrence_60_ANY_FAULT_target"
     b = "occurrence_1440_ANY_FAULT_target"
     c = "occurrence_1440_STRING_IMBALANCE_target"
-    development = pd.DataFrame({
-        a: [0, 1] * 60, b: [1] * 120, c: [1, 0] * 60,
-    })
+    development = pd.DataFrame(
+        {
+            a: [0, 1] * 60,
+            b: [1] * 120,
+            c: [1, 0] * 60,
+        }
+    )
     frames = {2016: development, 2017: development}
     anchors = {2016: np.arange(120), 2017: np.arange(120)}
     selected, support = choose_heads(frames, [a, b, c], anchors)
@@ -54,11 +58,15 @@ def test_head_selection_uses_no_test_year_and_excludes_degenerate_target():
 
 def test_weighted_pr_excludes_invalid_minutes():
     idx = pd.date_range("2015-01-01 10:00", periods=4, freq="min", tz="Etc/GMT+5")
-    frame = pd.DataFrame({
-        "Op_Mask": [1, 1, 1, 0], "PR_evaluable": [1, 1, 1, 0],
-        ACTUAL: [1.0, 20.0, np.nan, 1000.0],
-        EXPECTED: [2.0, 20.0, 5.0, 1000.0],
-    }, index=idx)
+    frame = pd.DataFrame(
+        {
+            "Op_Mask": [1, 1, 1, 0],
+            "PR_evaluable": [1, 1, 1, 0],
+            ACTUAL: [1.0, 20.0, np.nan, 1000.0],
+            EXPECTED: [2.0, 20.0, 5.0, 1000.0],
+        },
+        index=idx,
+    )
     daily, mask = aggregate_year(frame, 2015, min_minutes=2, coverage=0.6)
     assert mask.sum() == 2
     assert daily.loc["2015-01-01", "accepted"]

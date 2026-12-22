@@ -168,6 +168,34 @@ def fit_string_baselines(
     return baselines
 
 
+def string_evaluable(df: pd.DataFrame) -> pd.Series:
+    """Operating conditions required by the circuit-labeling rules."""
+    return (
+        df["Op_Mask"].eq(1)
+        & df["POA_fused"].ge(POA_MIN_STRING)
+        & df["InvOpStatus_Avg"].gt(0)
+        & df["InvOpStatus_Avg"].le(5)
+    )
+
+
+def _rolling_deviation(df, deviations):
+    """Require complete current observations and three consecutive valid minutes."""
+    valid = (
+        string_evaluable(df)
+        & np.isfinite(df[current_columns()]).all(axis=1)
+        & np.isfinite(deviations).all(axis=1)
+    )
+    return minute_rolling(
+        deviations.abs().max(axis=1), window=5, min_periods=3, eligible=valid
+    ).mean()
+
+
+def string_imbalance_metric(df, core_strings):
+    """Use exactly the configured circuits for the label and walkthrough."""
+    columns = [f"I_string_{i}_rel_dev" for i in core_strings]
+    return _rolling_deviation(df, df[columns])
+
+
 def apply_string_baselines(
     df: pd.DataFrame,
     baselines: dict[int, float],
@@ -201,9 +229,7 @@ def apply_string_baselines(
 
     features["I_rel_dev_max"] = max_deviation
     features["I_rel_dev_std"] = deviations.std(axis=1)
-    features["I_rel_dev_max_roll5"] = minute_rolling(
-        max_deviation, window=5, min_periods=3
-    ).mean()
+    features["I_rel_dev_max_roll5"] = _rolling_deviation(df, deviations)
 
     return pd.DataFrame(features, index=df.index)
 
@@ -223,52 +249,35 @@ def label_string(
     if any(i not in range(1, N_STRINGS + 1) for i in core_strings):
         raise ValueError("Invalid string index")
 
-    evaluable = (
-        (df["Op_Mask"] == 1)
-        & (df["POA_fused"] >= POA_MIN_STRING)
-        & (df["InvOpStatus_Avg"] > 0)
-        & (df["InvOpStatus_Avg"] <= 5)
+    evaluable = string_evaluable(df)
+    complete = np.isfinite(df[current_columns()]).all(axis=1)
+    open_circuit = (
+        evaluable
+        & complete
+        & (df["I_string_min"] < OPEN_CIRCUIT_RATIO * df["I_string_mean"])
     )
-
-    open_circuit = evaluable & (
-        df["I_string_min"] < OPEN_CIRCUIT_RATIO * df["I_string_mean"]
-    )
-
-    # Reuse the all-string metric when all strings are included.
-    if set(core_strings) == set(range(1, N_STRINGS + 1)):
-        imbalance_metric = df["I_rel_dev_max_roll5"]
-
-    else:
-        core_columns = [f"I_string_{i}_rel_dev" for i in core_strings]
-
-        core_max = df[core_columns].abs().max(axis=1)
-
-        imbalance_metric = minute_rolling(
-            core_max,
-            window=5,
-            min_periods=3,
-        ).mean()
+    imbalance_metric = string_imbalance_metric(df, core_strings)
 
     string_imbalance = (
         evaluable & ~open_circuit & (imbalance_metric > STRING_REL_DEV_THRESHOLD)
     )
 
-    missing_current = df[current_columns()].isna().any(axis=1)
+    missing_current = ~complete
     insufficient_history = imbalance_metric.isna()
 
     conditions = [
         ~evaluable,
+        missing_current,
         open_circuit,
         string_imbalance,
-        missing_current,
         insufficient_history,
     ]
 
     choices = [
         "NOT_EVALUABLE",
+        "MISSING_DATA",
         "OPEN_CIRCUIT_STRING",
         "STRING_IMBALANCE",
-        "MISSING_DATA",
         "INSUFFICIENT_DATA",
     ]
 
