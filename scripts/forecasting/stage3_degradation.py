@@ -10,8 +10,12 @@ YEARS = (2015, 2016, 2017, 2018)
 ACTUAL = "InvPAC_kW_Avg"
 EXPECTED = "P_expected_AC_kW"
 DRIFT = (
-    "POA_fused", "module_temp", "InvVDCin_Avg", "InvIDCin_Avg",
-    "InvPDC_kW_Avg", ACTUAL,
+    "POA_fused",
+    "module_temp",
+    "InvVDCin_Avg",
+    "InvIDCin_Avg",
+    "InvPDC_kW_Avg",
+    ACTUAL,
 )
 
 
@@ -19,7 +23,8 @@ def aggregate_year(frame, year, min_minutes=60, coverage=0.8):
     """Daily energy-weighted PR; invalid minutes and non-operating time excluded."""
     if (
         not isinstance(frame.index, pd.DatetimeIndex)
-        or not frame.index.is_monotonic_increasing or not frame.index.is_unique
+        or not frame.index.is_monotonic_increasing
+        or not frame.index.is_unique
         or not (frame.index.year == year).all()
     ):
         raise ValueError(f"Invalid annual index: {year}")
@@ -27,22 +32,33 @@ def aggregate_year(frame, year, min_minutes=60, coverage=0.8):
         raise ValueError("Invalid daily support policy")
     candidate = frame.Op_Mask.eq(1) & frame.PR_evaluable.eq(1)
     valid = (
-        candidate & np.isfinite(frame[ACTUAL]) & np.isfinite(frame[EXPECTED])
-        & frame[ACTUAL].ge(0) & frame[EXPECTED].gt(0)
+        candidate
+        & np.isfinite(frame[ACTUAL])
+        & np.isfinite(frame[EXPECTED])
+        & frame[ACTUAL].ge(0)
+        & frame[EXPECTED].gt(0)
     )
     # Remove timezone while preserving the original local date for aggregation.
     dates = frame.index.tz_localize(None).normalize()
-    day = pd.DataFrame({
-        "eligible_minutes": candidate.to_numpy(dtype=int),
-        "valid_minutes": valid.to_numpy(dtype=int),
-        "actual_kwh": frame[ACTUAL].where(valid).to_numpy() / 60,
-        "expected_kwh": frame[EXPECTED].where(valid).to_numpy() / 60,
-    }, index=dates).groupby(level=0).sum(min_count=1)
+    day = (
+        pd.DataFrame(
+            {
+                "eligible_minutes": candidate.to_numpy(dtype=int),
+                "valid_minutes": valid.to_numpy(dtype=int),
+                "actual_kwh": frame[ACTUAL].where(valid).to_numpy() / 60,
+                "expected_kwh": frame[EXPECTED].where(valid).to_numpy() / 60,
+            },
+            index=dates,
+        )
+        .groupby(level=0)
+        .sum(min_count=1)
+    )
     grid = pd.date_range(f"{year}-01-01", f"{year}-12-31", freq="D")
     day = day.reindex(grid)
     day["coverage"] = day.valid_minutes / day.eligible_minutes.replace(0, np.nan)
     day["accepted"] = (
-        day.valid_minutes.ge(min_minutes) & day.coverage.ge(coverage)
+        day.valid_minutes.ge(min_minutes)
+        & day.coverage.ge(coverage)
         & day.expected_kwh.gt(0)
     )
     day["pr"] = (day.actual_kwh / day.expected_kwh).where(day.accepted)
@@ -57,12 +73,13 @@ def aggregate_year(frame, year, min_minutes=60, coverage=0.8):
 def monthly_pr(daily, min_days=10):
     monthly = (
         daily[["accepted_actual_kwh", "accepted_expected_kwh"]]
-        .resample("MS").sum(min_count=1)
+        .resample("MS")
+        .sum(min_count=1)
     )
     monthly["valid_days"] = daily.accepted.astype(int).resample("MS").sum()
-    monthly["pr"] = (
-        monthly.accepted_actual_kwh / monthly.accepted_expected_kwh
-    ).where(monthly.valid_days.ge(min_days) & monthly.accepted_expected_kwh.gt(0))
+    monthly["pr"] = (monthly.accepted_actual_kwh / monthly.accepted_expected_kwh).where(
+        monthly.valid_days.ge(min_days) & monthly.accepted_expected_kwh.gt(0)
+    )
     return monthly
 
 
@@ -79,7 +96,8 @@ def fill_single_internal_gap(pr):
     values = pr.copy()
     missing = pr.isna()
     isolated = (
-        missing & ~missing.shift(1, fill_value=True)
+        missing
+        & ~missing.shift(1, fill_value=True)
         & ~missing.shift(-1, fill_value=True)
     )
     values.loc[isolated] = (pr.shift(1) + pr.shift(-1)).loc[isolated] / 2
@@ -96,11 +114,17 @@ def stl_fit(pr):
         raise ValueError("At least two years of monthly PR are needed for seasonal STL")
     series, interpolated = fill_single_internal_gap(pr)
     fitted = STL(series, period=12, robust=True).fit()
-    return pd.DataFrame({
-        "observed_pr": pr, "stl_input_pr": series, "interpolated": interpolated,
-        "trend_pr": fitted.trend, "seasonal_pr": fitted.seasonal,
-        "residual_pr": fitted.resid,
-    }, index=pr.index)
+    return pd.DataFrame(
+        {
+            "observed_pr": pr,
+            "stl_input_pr": series,
+            "interpolated": interpolated,
+            "trend_pr": fitted.trend,
+            "seasonal_pr": fitted.seasonal,
+            "residual_pr": fitted.resid,
+        },
+        index=pr.index,
+    )
 
 
 def fit_trend(decomposition, baseline, cutoff, threshold=0.8):
@@ -154,14 +178,20 @@ def next_year_forecast(decomp, baseline, monthly, cutoff, intercept, slope):
     t = np.arange(len(decomp), len(decomp) + len(future))
     trend = baseline * (intercept + slope * t)
     pred = trend + seasonal.reindex(future.index.month).to_numpy()
-    result = pd.DataFrame({
-        "observed_pr": future, "predicted_pr": pred, "predicted_trend_pr": trend,
-        "as_of_year": cutoff,
-    }, index=future.index)
+    result = pd.DataFrame(
+        {
+            "observed_pr": future,
+            "predicted_pr": pred,
+            "predicted_trend_pr": trend,
+            "as_of_year": cutoff,
+        },
+        index=future.index,
+    )
     valid = result.observed_pr.notna()
     a, b = result.loc[valid, "observed_pr"], result.loc[valid, "predicted_pr"]
     report = {
-        "fit_through": cutoff, "evaluation_year": cutoff + 1,
+        "fit_through": cutoff,
+        "evaluation_year": cutoff + 1,
         "months": int(valid.sum()),
         "mae_pr": float(mean_absolute_error(a, b)) if len(a) else None,
         "rmse_pr": float(np.sqrt(mean_squared_error(a, b))) if len(a) else None,
@@ -170,17 +200,34 @@ def next_year_forecast(decomp, baseline, monthly, cutoff, intercept, slope):
     return result, report
 
 
-def run(data_root, destination, *, site="canopy", threshold=0.8,
-        min_minutes=60, coverage=0.8, min_days=10):
+def run(
+    data_root,
+    destination,
+    *,
+    site="canopy",
+    threshold=0.8,
+    min_minutes=60,
+    coverage=0.8,
+    min_days=10,
+):
     """Describe 2015–18 degradation and perform separate as-of annual forecasts."""
     data_root, destination = Path(data_root), Path(destination)
     if destination.exists():
         raise FileExistsError(f"Choose a fresh run directory: {destination}")
     if site not in ("canopy", "ground"):
         raise ValueError("Unsupported site")
-    columns = list(dict.fromkeys([
-        "TIMESTAMP", "Op_Mask", "PR_evaluable", ACTUAL, EXPECTED, *DRIFT,
-    ]))
+    columns = list(
+        dict.fromkeys(
+            [
+                "TIMESTAMP",
+                "Op_Mask",
+                "PR_evaluable",
+                ACTUAL,
+                EXPECTED,
+                *DRIFT,
+            ]
+        )
+    )
     days, drift_rows = [], []
     reference = None
     for year in YEARS:
@@ -197,14 +244,17 @@ def run(data_root, destination, *, site="canopy", threshold=0.8,
             print("Correlation baseline minutes:", n)
         for month in range(1, 13):
             corr, n = correlation_matrix(frame, mask & (frame.index.month == month))
-            drift_rows.append({
-                "month": pd.Timestamp(year, month, 1),
-                "complete_minutes": n,
-                "correlation_drift": (
-                    float(np.linalg.norm(corr - reference, ord="fro"))
-                    if corr is not None else np.nan
-                ),
-            })
+            drift_rows.append(
+                {
+                    "month": pd.Timestamp(year, month, 1),
+                    "complete_minutes": n,
+                    "correlation_drift": (
+                        float(np.linalg.norm(corr - reference, ord="fro"))
+                        if corr is not None
+                        else np.nan
+                    ),
+                }
+            )
         print(f"{year}: {int(day.accepted.sum())}/{len(day)} accepted days")
     daily = pd.concat(days)
     daily["pr_rolling30"] = (
@@ -218,7 +268,8 @@ def run(data_root, destination, *, site="canopy", threshold=0.8,
     outputs, summaries, forecasts, errors = [], [], [], []
     for cutoff in (2016, 2017, 2018):
         decomp = (
-            train.copy() if cutoff == 2016
+            train.copy()
+            if cutoff == 2016
             else stl_fit(monthly.loc[monthly.index.year <= cutoff, "pr"])
         )
         rs, intercept, slope, report = fit_trend(decomp, baseline, cutoff, threshold)
@@ -249,34 +300,45 @@ def run(data_root, destination, *, site="canopy", threshold=0.8,
     summary.to_csv(destination / "degradation_summary.csv", index=False)
     pd.concat(forecasts).to_csv(destination / "pr_forecasts.csv", index_label="month")
     forecast_metrics.to_csv(destination / "pr_forecast_metrics.csv", index=False)
-    (destination / "config.json").write_text(json.dumps({
-        "data_root": str(data_root), "site": site, "years": YEARS,
-        "daily_min_minutes": min_minutes, "daily_coverage": coverage,
-        "monthly_min_days": min_days,
-        "pr": (
-            "sum measured AC energy / sum temperature/irradiance-corrected "
-            "expected AC energy"
-        ),
-        "stl": (
-            "calendar monthly weighted PR, seasonal period 12, robust; "
-            "isolated missing months only"
-        ),
-        "baseline": "median 2015 trend from fit through 2016", "baseline_pr": baseline,
-        "drift_signals": DRIFT,
-        "drift_baseline": "2015 operating PR-evaluable complete cases",
-        "rul_threshold": threshold,
-        "rul_policy": (
-            "conditional linear RS threshold crossing; not measured component life"
-        ),
-        "acute_faults": (
-            "retained in evaluable data; system performance proxy, "
-            "not isolated physical aging"
-        ),
-        "trend_ci": (
-            "approximate HAC on smoothed monthly trend; "
-            "not full decomposition uncertainty"
-        ),
-    }, indent=2, allow_nan=False))
+    (destination / "config.json").write_text(
+        json.dumps(
+            {
+                "data_root": str(data_root),
+                "site": site,
+                "years": YEARS,
+                "daily_min_minutes": min_minutes,
+                "daily_coverage": coverage,
+                "monthly_min_days": min_days,
+                "pr": (
+                    "sum measured AC energy / sum temperature/irradiance-corrected "
+                    "expected AC energy"
+                ),
+                "stl": (
+                    "calendar monthly weighted PR, seasonal period 12, robust; "
+                    "isolated missing months only"
+                ),
+                "baseline": "median 2015 trend from fit through 2016",
+                "baseline_pr": baseline,
+                "drift_signals": DRIFT,
+                "drift_baseline": "2015 operating PR-evaluable complete cases",
+                "rul_threshold": threshold,
+                "rul_policy": (
+                    "conditional linear RS threshold crossing; "
+                    "not measured component life"
+                ),
+                "acute_faults": (
+                    "retained in evaluable data; system performance proxy, "
+                    "not isolated physical aging"
+                ),
+                "trend_ci": (
+                    "approximate HAC on smoothed monthly trend; "
+                    "not full decomposition uncertainty"
+                ),
+            },
+            indent=2,
+            allow_nan=False,
+        )
+    )
     (destination / "COMPLETE").write_text(
         "PV-DA developmental baseline complete; no observed end-of-life ground truth."
     )

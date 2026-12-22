@@ -12,11 +12,19 @@ from .stage3_hmm import STATE_NAMES, fit_hmm, infer, segment_lengths
 
 YEARS = (2016, 2017, 2018)
 CORE = (
-    "residual_kw", "state_score_0", "state_score_1", "state_score_2", "binary_score_1",
+    "residual_kw",
+    "state_score_0",
+    "state_score_1",
+    "state_score_2",
+    "binary_score_1",
 )
 RAW = (
-    "POA_fused", "AmbTemp_C_Avg", "module_temp", "InvPAC_kW_Avg",
-    "InvPDC_kW_Avg", "current_mean",
+    "POA_fused",
+    "AmbTemp_C_Avg",
+    "module_temp",
+    "InvPAC_kW_Avg",
+    "InvPDC_kW_Avg",
+    "current_mean",
 )
 HORIZONS = (60, 360, 1440)
 MODES = ("occurrence", "onset")
@@ -39,32 +47,45 @@ def load_inputs(handoff, features):
         path = handoff / f"handoff_{year}.csv"
         header = pd.read_csv(path, nrows=0).columns
         targets = [
-            c for c in header if c.endswith("_target")
+            c
+            for c in header
+            if c.endswith("_target")
             and c.startswith(tuple(f"{m}_{h}_" for m in MODES for h in HORIZONS))
         ]
         observed = [
-            c for c in header if c == "binary_target"
+            c
+            for c in header
+            if c == "binary_target"
             or (c.startswith("multi_") and c.endswith("_target"))
         ]
         columns = [
-            "TIMESTAMP", "Op_Mask", "prediction_available",
-            *CORE, *targets, *observed,
+            "TIMESTAMP",
+            "Op_Mask",
+            "prediction_available",
+            *CORE,
+            *targets,
+            *observed,
         ]
         frame = pd.read_csv(
             path, usecols=columns, index_col="TIMESTAMP", parse_dates=True
         )
         raw = pd.read_csv(
-            features / f"features_{year}.csv", usecols=["TIMESTAMP", *RAW],
-            index_col="TIMESTAMP", parse_dates=True,
+            features / f"features_{year}.csv",
+            usecols=["TIMESTAMP", *RAW],
+            index_col="TIMESTAMP",
+            parse_dates=True,
         )
         if (
             not isinstance(frame.index, pd.DatetimeIndex)
-            or not frame.index.is_unique or not frame.index.is_monotonic_increasing
-            or not (frame.index.year == year).all() or not frame.index.equals(raw.index)
+            or not frame.index.is_unique
+            or not frame.index.is_monotonic_increasing
+            or not (frame.index.year == year).all()
+            or not frame.index.equals(raw.index)
         ):
             raise ValueError(f"Invalid annual timestamp alignment: {year}")
         valid = (
-            frame.Op_Mask.eq(1) & frame.prediction_available.eq(True)
+            frame.Op_Mask.eq(1)
+            & frame.prediction_available.eq(True)
             & np.isfinite(frame[list(CORE)]).all(axis=1)
         )
         if not valid.any():
@@ -81,7 +102,8 @@ def load_inputs(handoff, features):
         frames[year] = compact
     target_sets = [
         {
-            c for c in f
+            c
+            for c in f
             if c.endswith("_target") and c.startswith(tuple(f"{m}_" for m in MODES))
         }
         for f in frames.values()
@@ -143,15 +165,19 @@ def prepare_arrays(frames, posteriors):
         raw = frame[list(RAW)].replace([np.inf, -np.inf], np.nan)
         values[year] = np.column_stack(
             (
-                frame[list(CORE)], posteriors[year], raw.fillna(medians),
+                frame[list(CORE)],
+                posteriors[year],
+                raw.fillna(medians),
                 raw.isna().astype(float),
             )
         )
     scaler = StandardScaler().fit(values[2016])
     values = {y: scaler.transform(v).astype(np.float32) for y, v in values.items()}
     preprocessing = {
-        "features": names, "raw_medians": medians.to_dict(),
-        "mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist(),
+        "features": names,
+        "raw_medians": medians.to_dict(),
+        "mean": scaler.mean_.tolist(),
+        "scale": scaler.scale_.tolist(),
     }
     return values, preprocessing
 
@@ -169,7 +195,8 @@ def event_report(status, operating, prediction, horizon):
             delays.append((event.start - alarms[i]).total_seconds() / 60)
     n = int(events.confirmed_onset.sum())
     return {
-        "confirmed_events": n, "detected_events": len(delays),
+        "confirmed_events": n,
+        "detected_events": len(delays),
         "early_detection_rate": len(delays) / n if n else None,
         "mean_lead_minutes": float(np.mean(delays)) if delays else None,
         "median_lead_minutes": float(np.median(delays)) if delays else None,
@@ -204,7 +231,7 @@ def train_lstm(
 
         def __getitem__(self, i):
             k = int(self.positions[i])
-            return self.x[k-seq_len+1:k+1], self.y[k], self.mask[k]
+            return self.x[k - seq_len + 1 : k + 1], self.y[k], self.mask[k]
 
     class ForecastLSTM(nn.Module):
         def __init__(self):
@@ -232,8 +259,11 @@ def train_lstm(
         if year == 2016:
             positions = positions[np.isfinite(labels[year][positions]).any(axis=1)]
         loaders[year] = DataLoader(
-            Windows(year, positions), batch_size=batch_size, shuffle=year == 2016,
-            num_workers=0, pin_memory=device.type == "cuda",
+            Windows(year, positions),
+            batch_size=batch_size,
+            shuffle=year == 2016,
+            num_workers=0,
+            pin_memory=device.type == "cuda",
         )
 
     def epoch_pass(year, training):
@@ -263,7 +293,7 @@ def train_lstm(
         train_loss = epoch_pass(2016, True)
         val_loss = epoch_pass(2017, False)
         history.append(
-            dict(epoch=epoch, train_loss=train_loss, validation_loss=val_loss)
+            {"epoch": epoch, "train_loss": train_loss, "validation_loss": val_loss}
         )
         print(
             f"Epoch {epoch:02d}: train={train_loss:.5f}; val={val_loss:.5f}",
@@ -287,15 +317,28 @@ def train_lstm(
     scores = {}
     with torch.inference_mode():
         for year in (2017, 2018):
-            scores[year] = np.concatenate([
-                torch.sigmoid(model(x.to(device))).cpu().numpy()
-                for x, _, _ in loaders[year]
-            ])
+            scores[year] = np.concatenate(
+                [
+                    torch.sigmoid(model(x.to(device))).cpu().numpy()
+                    for x, _, _ in loaders[year]
+                ]
+            )
     return scores, pd.DataFrame(history), best_state, str(device)
 
 
-def run(handoff, features, destination, *, seq_len=60, train_stride=5, hidden=32,
-        epochs=12, batch_size=256, seed=42, device="auto"):
+def run(
+    handoff,
+    features,
+    destination,
+    *,
+    seq_len=60,
+    train_stride=5,
+    hidden=32,
+    epochs=12,
+    batch_size=256,
+    seed=42,
+    device="auto",
+):
     """Run first end-to-end baseline; never train/choose thresholds on 2018."""
     import torch
 
@@ -330,8 +373,15 @@ def run(handoff, features, destination, *, seq_len=60, train_stride=5, hidden=32
     values, prep = prepare_arrays(frames, filtered)
     labels = {y: f[selected].to_numpy(dtype=np.float32) for y, f in frames.items()}
     scores, history, weights, actual_device = train_lstm(
-        values, labels, anchors, seq_len=seq_len, hidden=hidden, epochs=epochs,
-        batch_size=batch_size, seed=seed, device=device,
+        values,
+        labels,
+        anchors,
+        seq_len=seq_len,
+        hidden=hidden,
+        epochs=epochs,
+        batch_size=batch_size,
+        seed=seed,
+        device=device,
     )
     history.to_csv(destination / "training_history.csv", index=False)
     torch.save(weights, destination / "lstm_state_dict.pt")
@@ -367,43 +417,71 @@ def run(handoff, features, destination, *, seq_len=60, train_stride=5, hidden=32
             if head.startswith("onset_"):
                 _, horizon, fault = head.split("_", 2)
                 col = (
-                    "binary_target" if fault == "ANY_FAULT"
-                    else f"multi_{fault}_target"
+                    "binary_target" if fault == "ANY_FAULT" else f"multi_{fault}_target"
                 )
                 status = full[year][col]
                 alarms = pd.Series(
                     prediction.astype(float), index=frames[year].index[indices]
                 ).where(valid)
-                events.append(dict(
-                    head=head, year=year,
-                    **event_report(status, full[year].Op_Mask, alarms, int(horizon))
-                ))
+                events.append(
+                    dict(
+                        head=head,
+                        year=year,
+                        **event_report(
+                            status, full[year].Op_Mask, alarms, int(horizon)
+                        ),
+                    )
+                )
     for year in (2017, 2018):
         pd.DataFrame(exports[year], index=frames[year].index[anchors[year]]).to_csv(
             destination / f"forecast_{year}.csv", index_label="TIMESTAMP"
         )
     report = pd.DataFrame(rows)
-    event_table = pd.DataFrame(events, columns=[
-        "head", "year", "confirmed_events", "detected_events",
-        "early_detection_rate", "mean_lead_minutes", "median_lead_minutes",
-    ])
+    event_table = pd.DataFrame(
+        events,
+        columns=[
+            "head",
+            "year",
+            "confirmed_events",
+            "detected_events",
+            "early_detection_rate",
+            "mean_lead_minutes",
+            "median_lead_minutes",
+        ],
+    )
     report.to_csv(destination / "metrics.csv", index=False)
     event_table.to_csv(destination / "event_metrics.csv", index=False)
-    (destination / "config.json").write_text(json.dumps({
-        "handoff": str(handoff), "feature_source": str(features),
-        "upstream_config": manifest, "train_year": 2016, "validation_year": 2017,
-        "test_year": 2018, "window_minutes": seq_len, "train_stride": train_stride,
-        "windows": {str(y): len(a) for y, a in anchors.items()},
-        "hidden": hidden, "epochs_max": epochs, "batch_size": batch_size,
-        "seed": seed, "device": actual_device, "heads": selected,
-        "thresholds": thresholds, "preprocessing": prep,
-        "hmm": "three-state single diagonal Gaussian; forward filtering",
-        "target_policy": (
-            "Stage 2 coverage-qualified within (t,t+h] occurrence/onset; "
-            "not exact-horizon state"
-        ),
-        "status": "developmental baseline; Stage 1 residuals remain in-sample",
-    }, indent=2, allow_nan=False))
+    (destination / "config.json").write_text(
+        json.dumps(
+            {
+                "handoff": str(handoff),
+                "feature_source": str(features),
+                "upstream_config": manifest,
+                "train_year": 2016,
+                "validation_year": 2017,
+                "test_year": 2018,
+                "window_minutes": seq_len,
+                "train_stride": train_stride,
+                "windows": {str(y): len(a) for y, a in anchors.items()},
+                "hidden": hidden,
+                "epochs_max": epochs,
+                "batch_size": batch_size,
+                "seed": seed,
+                "device": actual_device,
+                "heads": selected,
+                "thresholds": thresholds,
+                "preprocessing": prep,
+                "hmm": "three-state single diagonal Gaussian; forward filtering",
+                "target_policy": (
+                    "Stage 2 coverage-qualified within (t,t+h] occurrence/onset; "
+                    "not exact-horizon state"
+                ),
+                "status": "developmental baseline; Stage 1 residuals remain in-sample",
+            },
+            indent=2,
+            allow_nan=False,
+        )
+    )
     (destination / "COMPLETE").write_text(
         "PV-FF developmental baseline complete. Inspect target_support.csv."
     )

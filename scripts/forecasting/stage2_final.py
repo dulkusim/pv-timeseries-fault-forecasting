@@ -187,21 +187,22 @@ def run(
                                 zero_division=0,
                             )
                             rows.append(
-                                dict(
-                                    head=head,
-                                    experiment=tag,
-                                    year=y,
-                                    n=len(actual),
-                                    macro_f1=report["macro avg"]["f1-score"],
-                                    confusion=json.dumps(
+                                {
+                                    "head": head,
+                                    "experiment": tag,
+                                    "year": y,
+                                    "n": len(actual),
+                                    "macro_f1": report["macro avg"]["f1-score"],
+                                    "confusion": json.dumps(
                                         confusion_matrix(
                                             actual, predicted, labels=all_classes
                                         ).tolist()
                                     ),
-                                    report=json.dumps(report),
-                                )
+                                    "report": json.dumps(report),
+                                }
                             )
-                    # Export only E1 weighted baseline to limit storage; training scores are in-sample.
+                    # Export only E1 weighted baseline to limit storage.
+                    # Training scores are in-sample.
                     if tag == "E1_1":
                         pd.concat(
                             [labels[y].rename("target"), p, pred.rename("prediction")],
@@ -212,13 +213,13 @@ def run(
     pd.DataFrame(rows).to_csv(destination / "metrics.csv", index=False)
     (destination / "config.json").write_text(
         json.dumps(
-            dict(
-                source=str(source),
-                feature_config=config,
-                coverage=coverage,
-                heads=manifest,
-                training_scores="in_sample_not_for_downstream_training",
-            ),
+            {
+                "source": str(source),
+                "feature_config": config,
+                "coverage": coverage,
+                "heads": manifest,
+                "training_scores": "in_sample_not_for_downstream_training",
+            },
             indent=2,
         )
     )

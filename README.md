@@ -227,14 +227,10 @@ The [notebooks/](notebooks/) directory holds Jupyter notebooks. Shared code live
 
 ### Notebook outputs
 
-Before committing a notebook, clear saved outputs and execution counts with
-`nbstripout --keep-id "<notebook-path>"`. Install it with the development
-dependencies. This also clears transient execution and widget metadata.
-
-Keep the saved results in `Site_Year_Labeling_Walkthrough.ipynb` and leave
-the notebooks in `notebooks/Data Labeling/legacy/` untouched. Historical
-regression uses their saved label counts and source hashes. The root pytest
-suite checks the output policy for tracked notebooks.
+Commit notebooks with their saved outputs and execution counts so readers
+can inspect the results without rerunning the analysis. Leave the notebooks
+in `notebooks/Data Labeling/legacy/` untouched. Historical regression uses
+their saved label counts and source hashes.
 
 ## Data attribution and license
 
