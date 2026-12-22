@@ -23,10 +23,10 @@ def event_metrics(status, prediction, operating, horizon=0):
             continue
         start = event.start - pd.Timedelta(minutes=horizon)
         end = event.start - pd.Timedelta(minutes=1) if horizon else event.end
-        found = alarms[(alarms >= start) & (alarms <= end)]
-        if len(found):
+        i = alarms.searchsorted(start)
+        if i < len(alarms) and alarms[i] <= end:
             hits += 1
-            delays.append((found[0] - event.start).total_seconds() / 60)
+            delays.append((alarms[i] - event.start).total_seconds() / 60)
     n = int(events.confirmed_onset.sum()) if horizon else len(events)
     return dict(
         events=n,
@@ -36,7 +36,7 @@ def event_metrics(status, prediction, operating, horizon=0):
     )
 
 
-def freeze(source, detection, future, destination):
+def freeze(source, detection, future, destination, *, experiment=None):
     from xgboost import XGBClassifier
 
     frames, config = load_features(source)
@@ -51,16 +51,23 @@ def freeze(source, detection, future, destination):
         y: f.Op_Mask.eq(1) & f.prediction_available.eq(True) & f.residual_kw.notna()
         for y, f in frames.items()
     }
+    observed = make_targets(frames)
     for folder, is_future in ((Path(detection), False), (Path(future), True)):
         if not (folder / "COMPLETE").is_file():
             raise ValueError(f"Incomplete run: {folder}")
         manifest = json.loads((folder / "config.json").read_text())
-        if manifest["feature_config"] != config:
+        if manifest["feature_config"] != config or Path(manifest["source"]) != Path(source):
             raise ValueError("Feature provenance mismatch")
         truth = make_targets(frames, is_future, manifest["coverage"])
         table = pd.read_csv(folder / "metrics.csv")
         for head, labels in truth.items():
+            # Ground truth must be available to Stage 3 even when a classifier
+            # cannot be fitted or evaluated (e.g. rare faults).
+            for year in YEARS:
+                outputs[year][f"{head}_target"] = labels[year]
             candidates = table[(table.year == 2017) & (table["head"] == head)].copy()
+            if experiment is not None:
+                candidates = candidates[candidates.experiment == experiment]
             metric = (
                 "macro_f1"
                 if head in ("state", "label_power", "label_string", "label_inverter")
@@ -94,8 +101,9 @@ def freeze(source, detection, future, destination):
             for year in YEARS:
                 for k in classes:
                     outputs[year][f"{head}_score_{k}"] = np.nan
-                outputs[year][f"{head}_target"] = labels[year]
                 if year < 2017:
+                    continue
+                if not eligible[year].any():
                     continue
                 p = model.predict_proba(frames[year].loc[eligible[year], cols])
                 outputs[year].loc[
@@ -115,12 +123,36 @@ def freeze(source, detection, future, destination):
                             **event_metrics(labels[year], pred, frames[year].Op_Mask),
                         )
                     )
+                elif head.startswith("onset_"):
+                    _, horizon, fault = head.split("_", 2)
+                    observed_head = "binary" if fault == "ANY_FAULT" else f"multi_{fault}"
+                    reports.append(
+                        dict(
+                            head=head,
+                            year=year,
+                            **event_metrics(
+                                observed[observed_head][year],
+                                pred.where(labels[year].notna()),
+                                frames[year].Op_Mask,
+                                horizon=int(horizon),
+                            ),
+                        )
+                    )
             # Only current-state heads are needed as HMM observations. Purge three
             # minutes at fold boundaries for the retrospective state target.
             if is_future:
                 continue
-            for start in pd.date_range("2016-01-01", "2016-10-01", freq="QS"):
+            for start in pd.date_range(
+                "2016-01-01", "2016-10-01", freq="QS", tz=frames[2016].index.tz
+            ):
                 end = start + pd.offsets.QuarterBegin(startingMonth=1)
+                m = (
+                    eligible[2016]
+                    & (frames[2016].index >= start)
+                    & (frames[2016].index < end)
+                )
+                if not m.any():
+                    continue
                 x = pd.concat(
                     [
                         frames[y].loc[eligible[y] & labels[y].notna(), cols]
@@ -149,21 +181,48 @@ def freeze(source, detection, future, destination):
                 )
                 fold = XGBClassifier(**params)
                 fold.fit(x.loc[mask], encoded, sample_weight=weights)
-                m = (
-                    eligible[2016]
-                    & (frames[2016].index >= start)
-                    & (frames[2016].index < end)
-                )
                 outputs[2016].loc[m, [f"{head}_score_{k}" for k in classes]] = (
                     fold.predict_proba(frames[2016].loc[m, cols])
                 )
+    # Stage 3 must have complete current-state probabilities on actual
+    # chronological rows. Never disguise a missing class or fold as zero.
+    core = ["binary_score_1", "state_score_0", "state_score_1", "state_score_2"]
+    missing = set(core) - set(outputs[2016].columns)
+    if missing:
+        raise ValueError(f"Missing downstream probability columns: {sorted(missing)}")
+    coverage_rows = []
     for year, frame in outputs.items():
+        valid = eligible[year] & frame[core].notna().all(axis=1)
+        state_valid = frame.loc[valid, ["state_score_0", "state_score_1", "state_score_2"]]
+        if len(state_valid) and not np.allclose(state_valid.sum(axis=1), 1.0, atol=1e-5):
+            raise ValueError(f"Invalid state probabilities for {year}")
+        if year == 2015 and valid.any():
+            raise ValueError("Unexpected 2015 training scores")
+        for horizon in (60, 360, 1440):
+            for mode in ("occurrence", "onset"):
+                target = frame[f"{mode}_{horizon}_ANY_FAULT_target"]
+                coverage_rows.append(
+                    dict(
+                        year=year, mode=mode, horizon_min=horizon,
+                        eligible_rows=int(eligible[year].sum()),
+                        core_score_rows=int(valid.sum()),
+                        qualified_rows=int((valid & target.notna()).sum()),
+                        positives=int((valid & target.eq(1)).sum()),
+                        negatives=int((valid & target.eq(0)).sum()),
+                    )
+                )
+        if year >= 2016 and not valid.any():
+            raise ValueError(f"No usable chronological downstream scores in {year}")
         frame.to_csv(destination / f"handoff_{year}.csv", index_label="TIMESTAMP")
+    pd.DataFrame(coverage_rows).to_csv(destination / "handoff_coverage.csv", index=False)
     pd.DataFrame(reports).to_csv(destination / "event_metrics.csv", index=False)
     (destination / "config.json").write_text(
         json.dumps(
             dict(
                 selected=selected,
+                experiment=experiment,
+                detection_source=str(detection),
+                future_source=str(future),
                 feature_config=config,
                 training_scores="2016 expanding window; 2015 unavailable; Stage1 residuals remain in-sample; selection uses 2017",
             ),
@@ -174,3 +233,4 @@ def freeze(source, detection, future, destination):
         "Conditional handoff; upstream residual leakage not resolved."
     )
     return pd.DataFrame(reports)
+
